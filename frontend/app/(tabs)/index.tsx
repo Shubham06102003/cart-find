@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
-  ActivityIndicator, RefreshControl,
+  ActivityIndicator, RefreshControl, Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -9,8 +9,13 @@ import { useRouter } from 'expo-router';
 import { useAuth } from '../../src/context/AuthContext';
 import api from '../../src/utils/api';
 import VendorCard from '../../src/components/VendorCard';
-import WebView from 'react-native-webview';
 import * as Location from 'expo-location';
+
+// Conditionally import WebView for native only
+let WebView: any = null;
+if (Platform.OS !== 'web') {
+  WebView = require('react-native-webview').default;
+}
 
 // ========== VENDOR DASHBOARD (shown when isVendorMode) ==========
 function VendorDashboard() {
@@ -237,18 +242,31 @@ export default function HomeScreen() {
 
       {showMap && (
         <View style={styles.mapWrap}>
-          <WebView
-            testID="map-webview"
-            source={{ html: mapHtml }}
-            style={styles.map}
-            scrollEnabled={false}
-            onMessage={(event) => {
-              try {
-                const data = JSON.parse(event.nativeEvent.data);
-                if (data.type === 'vendor_tap') router.push(`/vendor-detail/${data.vendor_id}` as any);
-              } catch {}
-            }}
-          />
+          {Platform.OS === 'web' ? (
+            <iframe
+              testID="map-iframe"
+              srcDoc={mapHtml}
+              style={{ width: '100%', height: '100%', border: 'none', borderRadius: 16 } as any}
+            />
+          ) : WebView ? (
+            <WebView
+              testID="map-webview"
+              source={{ html: mapHtml }}
+              style={styles.map}
+              scrollEnabled={false}
+              onMessage={(event) => {
+                try {
+                  const data = JSON.parse(event.nativeEvent.data);
+                  if (data.type === 'vendor_tap') router.push(`/vendor-detail/${data.vendor_id}` as any);
+                } catch {}
+              }}
+            />
+          ) : (
+            <View style={[styles.map, { alignItems: 'center', justifyContent: 'center' }]}>
+              <Ionicons name="map-outline" size={40} color="#A8A29E" />
+              <Text style={{ color: '#A8A29E', marginTop: 8 }}>Map available on mobile</Text>
+            </View>
+          )}
         </View>
       )}
 
