@@ -13,17 +13,22 @@ import uuid
 import bcrypt
 import jwt
 import httpx
+import json as json_lib
 from datetime import datetime, timezone, timedelta
 from pydantic import BaseModel, Field
-from typing import List, Optional
+from typing import List, Optional, Dict
 from contextlib import asynccontextmanager
 from math import radians, cos, sin, asin, sqrt
+from emergentintegrations.llm.chat import LlmChat, UserMessage
+from emergentintegrations.payments.stripe.checkout import StripeCheckout, CheckoutSessionResponse, CheckoutStatusResponse, CheckoutSessionRequest
 
 # Config
 JWT_SECRET = os.environ.get("JWT_SECRET", "fallback-secret-change-me")
 JWT_ALGORITHM = "HS256"
 MONGO_URL = os.environ["MONGO_URL"]
 DB_NAME = os.environ.get("DB_NAME", "street_food_db")
+STRIPE_API_KEY = os.environ.get("STRIPE_API_KEY", "")
+EMERGENT_LLM_KEY = os.environ.get("EMERGENT_LLM_KEY", "")
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
@@ -127,6 +132,7 @@ class VendorUpdateRequest(BaseModel):
 class LocationUpdateRequest(BaseModel):
     latitude: float
     longitude: float
+    address: Optional[str] = None
 
 class MenuItemRequest(BaseModel):
     name: str
@@ -451,6 +457,7 @@ async def update_vendor_location(req: LocationUpdateRequest, request: Request):
         {"$set": {
             "latitude": req.latitude, "longitude": req.longitude,
             "location": {"type": "Point", "coordinates": [req.longitude, req.latitude]},
+            "address": req.address or "",
             "location_updated_at": datetime.now(timezone.utc)
         }}
     )
@@ -632,6 +639,182 @@ async def websocket_endpoint(websocket: WebSocket):
             await websocket.receive_text()
     except WebSocketDisconnect:
         ws_manager.disconnect(websocket)
+
+# ============ STRIPE PROMOTION ============
+PROMOTION_PACKAGES = {"monthly": 499.00}
+
+@api_router.post("/payments/promote")
+async def create_promotion_checkout(request: Request):
+    user = await get_current_user(request)
+    vendor = await db.vendors.find_one({"user_id": user["user_id"]})
+    if not vendor:
+        raise HTTPException(404, "Vendor not found")
+
+    body = await request.json()
+    origin_url = body.get("origin_url", "")
+    if not origin_url:
+        raise HTTPException(400, "origin_url required")
+
+    host_url = str(request.base_url).rstrip("/")
+    webhook_url = f"{host_url}/api/webhook/stripe"
+    stripe_checkout = StripeCheckout(api_key=STRIPE_API_KEY, webhook_url=webhook_url)
+
+    success_url = f"{origin_url}?payment_status=success&session_id={{CHECKOUT_SESSION_ID}}"
+    cancel_url = f"{origin_url}?payment_status=cancelled"
+
+    checkout_req = CheckoutSessionRequest(
+        amount=PROMOTION_PACKAGES["monthly"],
+        currency="inr",
+        success_url=success_url,
+        cancel_url=cancel_url,
+        metadata={"vendor_id": vendor["vendor_id"], "user_id": user["user_id"], "type": "vendor_promotion"}
+    )
+    session = await stripe_checkout.create_checkout_session(checkout_req)
+
+    await db.payment_transactions.insert_one({
+        "transaction_id": f"txn_{uuid.uuid4().hex[:12]}",
+        "session_id": session.session_id,
+        "vendor_id": vendor["vendor_id"],
+        "user_id": user["user_id"],
+        "amount": PROMOTION_PACKAGES["monthly"],
+        "currency": "inr",
+        "type": "vendor_promotion",
+        "payment_status": "pending",
+        "created_at": datetime.now(timezone.utc)
+    })
+    return {"checkout_url": session.url, "session_id": session.session_id}
+
+@api_router.get("/payments/status/{session_id}")
+async def check_payment_status(session_id: str, request: Request):
+    txn = await db.payment_transactions.find_one({"session_id": session_id}, {"_id": 0})
+    if not txn:
+        raise HTTPException(404, "Transaction not found")
+    if txn["payment_status"] == "paid":
+        return txn
+
+    host_url = str(request.base_url).rstrip("/")
+    webhook_url = f"{host_url}/api/webhook/stripe"
+    stripe_checkout = StripeCheckout(api_key=STRIPE_API_KEY, webhook_url=webhook_url)
+    status = await stripe_checkout.get_checkout_status(session_id)
+
+    await db.payment_transactions.update_one(
+        {"session_id": session_id},
+        {"$set": {"payment_status": status.payment_status, "status": status.status, "updated_at": datetime.now(timezone.utc)}}
+    )
+    if status.payment_status == "paid":
+        existing = await db.payment_transactions.find_one({"session_id": session_id, "promotion_applied": True})
+        if not existing:
+            promotion_end = datetime.now(timezone.utc) + timedelta(days=30)
+            await db.vendors.update_one(
+                {"vendor_id": txn["vendor_id"]},
+                {"$set": {"is_promoted": True, "promotion_expires_at": promotion_end.isoformat()}}
+            )
+            await db.payment_transactions.update_one({"session_id": session_id}, {"$set": {"promotion_applied": True}})
+
+    return await db.payment_transactions.find_one({"session_id": session_id}, {"_id": 0})
+
+@api_router.post("/webhook/stripe")
+async def stripe_webhook(request: Request):
+    body = await request.body()
+    sig = request.headers.get("Stripe-Signature", "")
+    host_url = str(request.base_url).rstrip("/")
+    webhook_url = f"{host_url}/api/webhook/stripe"
+    stripe_checkout = StripeCheckout(api_key=STRIPE_API_KEY, webhook_url=webhook_url)
+    try:
+        event = await stripe_checkout.handle_webhook(body, sig)
+        if event.payment_status == "paid":
+            await db.payment_transactions.update_one(
+                {"session_id": event.session_id},
+                {"$set": {"payment_status": "paid", "event_id": event.event_id}}
+            )
+            txn = await db.payment_transactions.find_one({"session_id": event.session_id})
+            if txn and txn.get("type") == "vendor_promotion" and not txn.get("promotion_applied"):
+                promotion_end = datetime.now(timezone.utc) + timedelta(days=30)
+                await db.vendors.update_one(
+                    {"vendor_id": txn["vendor_id"]},
+                    {"$set": {"is_promoted": True, "promotion_expires_at": promotion_end.isoformat()}}
+                )
+                await db.payment_transactions.update_one({"session_id": event.session_id}, {"$set": {"promotion_applied": True}})
+    except Exception as e:
+        logger.error(f"Stripe webhook error: {e}")
+    return {"status": "ok"}
+
+# ============ AI FEEDBACK ============
+@api_router.post("/vendors/{vendor_id}/ai-feedback")
+async def generate_ai_feedback(vendor_id: str, request: Request):
+    user = await get_current_user(request)
+    vendor = await db.vendors.find_one({"vendor_id": vendor_id, "user_id": user["user_id"]}, {"_id": 0})
+    if not vendor:
+        raise HTTPException(404, "Vendor not found or unauthorized")
+
+    reviews = await db.reviews.find({"vendor_id": vendor_id}, {"_id": 0}).to_list(100)
+    menu = await db.menu_items.find({"vendor_id": vendor_id}, {"_id": 0}).to_list(100)
+
+    reviews_text = "\n".join([f"- Rating: {r['rating']}/5 - {r.get('comment', 'No comment')}" for r in reviews]) or "No reviews yet"
+    menu_text = "\n".join([f"- {m['name']}: Rs.{m['price']} ({'Veg' if m['is_veg'] else 'Non-Veg'})" for m in menu]) or "No menu items"
+
+    prompt = f"""Analyze this street food vendor's business and provide a concise growth report.
+
+VENDOR: {vendor['name']}
+DESCRIPTION: {vendor.get('description', 'N/A')}
+RATING: {vendor.get('rating', 0)}/5 ({vendor.get('total_reviews', 0)} reviews)
+TOTAL VIEWS: {vendor.get('total_views', 0)}
+STATUS: {'Active' if vendor.get('is_active') else 'Inactive'}
+PROMOTED: {'Yes' if vendor.get('is_promoted') else 'No'}
+
+MENU:
+{menu_text}
+
+CUSTOMER REVIEWS:
+{reviews_text}
+
+Provide:
+1. **Performance Summary** (2-3 sentences)
+2. **Strengths** (bullet points)
+3. **Areas for Improvement** (actionable suggestions)
+4. **Menu Optimization** (pricing, missing items)
+5. **Growth Strategy** (attract more customers)
+6. **Sentiment Analysis** (from reviews)
+
+Keep it practical for an Indian street food vendor."""
+
+    chat = LlmChat(
+        api_key=EMERGENT_LLM_KEY,
+        session_id=f"feedback_{vendor_id}_{uuid.uuid4().hex[:8]}",
+        system_message="You are an expert Indian street food business consultant. Give concise, actionable advice."
+    ).with_model("gemini", "gemini-3-flash-preview")
+
+    response = await chat.send_message(UserMessage(text=prompt))
+
+    await db.ai_feedbacks.insert_one({
+        "feedback_id": f"fb_{uuid.uuid4().hex[:12]}",
+        "vendor_id": vendor_id,
+        "feedback": response,
+        "created_at": datetime.now(timezone.utc)
+    })
+    return {"feedback": response}
+
+@api_router.get("/vendors/{vendor_id}/ai-feedback-history")
+async def get_ai_feedback_history(vendor_id: str, request: Request):
+    user = await get_current_user(request)
+    vendor = await db.vendors.find_one({"vendor_id": vendor_id, "user_id": user["user_id"]})
+    if not vendor:
+        raise HTTPException(404, "Vendor not found")
+    feedbacks = await db.ai_feedbacks.find({"vendor_id": vendor_id}, {"_id": 0}).sort("created_at", -1).to_list(10)
+    return feedbacks
+
+# ============ VENDOR ADDRESS UPDATE ============
+class AddressUpdateRequest(BaseModel):
+    address: str
+
+@api_router.put("/vendors/update-address")
+async def update_vendor_address(req: AddressUpdateRequest, request: Request):
+    user = await get_current_user(request)
+    vendor = await db.vendors.find_one({"user_id": user["user_id"]})
+    if not vendor:
+        raise HTTPException(404, "Vendor profile not found")
+    await db.vendors.update_one({"user_id": user["user_id"]}, {"$set": {"address": req.address}})
+    return {"message": "Address updated", "address": req.address}
 
 # ============ HEALTH CHECK ============
 @api_router.get("/health")

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, StyleSheet, TextInput, FlatList,
   TouchableOpacity, ActivityIndicator, Modal,
-  ScrollView, KeyboardAvoidingView, Platform, Switch, Alert,
+  ScrollView, KeyboardAvoidingView, Platform, Switch, Alert, Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -10,6 +10,7 @@ import { useRouter } from 'expo-router';
 import { useAuth } from '../../src/context/AuthContext';
 import api from '../../src/utils/api';
 import VendorCard from '../../src/components/VendorCard';
+import * as ImagePicker from 'expo-image-picker';
 
 // ========== VENDOR MENU MANAGEMENT ==========
 function VendorMenuManager() {
@@ -18,7 +19,7 @@ function VendorMenuManager() {
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [editItem, setEditItem] = useState<any>(null);
-  const [form, setForm] = useState({ name: '', price: '', category: 'snack', is_veg: true, description: '' });
+  const [form, setForm] = useState({ name: '', price: '', category: 'snack', is_veg: true, description: '', image: '' });
 
   const load = useCallback(async () => {
     try {
@@ -33,14 +34,27 @@ function VendorMenuManager() {
 
   const openAdd = () => {
     setEditItem(null);
-    setForm({ name: '', price: '', category: 'snack', is_veg: true, description: '' });
+    setForm({ name: '', price: '', category: 'snack', is_veg: true, description: '', image: '' });
     setShowModal(true);
   };
 
   const openEdit = (item: any) => {
     setEditItem(item);
-    setForm({ name: item.name, price: String(item.price), category: item.category, is_veg: item.is_veg, description: item.description || '' });
+    setForm({ name: item.name, price: String(item.price), category: item.category, is_veg: item.is_veg, description: item.description || '', image: item.image || '' });
     setShowModal(true);
+  };
+
+  const pickImage = async () => {
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.5,
+      base64: true,
+    });
+    if (!result.canceled && result.assets[0]?.base64) {
+      setForm(p => ({ ...p, image: `data:image/jpeg;base64,${result.assets[0].base64}` }));
+    }
   };
 
   const saveItem = async () => {
@@ -131,6 +145,16 @@ function VendorMenuManager() {
               <TextInput testID="menu-name-input" style={ms.input} placeholder="Item Name" value={form.name} onChangeText={t => setForm(p => ({ ...p, name: t }))} placeholderTextColor="#A8A29E" />
               <TextInput testID="menu-price-input" style={ms.input} placeholder="Price (₹)" value={form.price} onChangeText={t => setForm(p => ({ ...p, price: t }))} keyboardType="numeric" placeholderTextColor="#A8A29E" />
               <TextInput testID="menu-desc-input" style={[ms.input, { height: 80 }]} placeholder="Description" value={form.description} onChangeText={t => setForm(p => ({ ...p, description: t }))} multiline placeholderTextColor="#A8A29E" />
+              <TouchableOpacity testID="pick-image-btn" style={ms.imgPickBtn} onPress={pickImage}>
+                {form.image ? (
+                  <Image source={{ uri: form.image }} style={ms.imgPreview} />
+                ) : (
+                  <View style={ms.imgPlaceholder}>
+                    <Ionicons name="camera" size={24} color="#A8A29E" />
+                    <Text style={ms.imgPlaceholderText}>Add Photo</Text>
+                  </View>
+                )}
+              </TouchableOpacity>
               <TextInput testID="menu-category-input" style={ms.input} placeholder="Category" value={form.category} onChangeText={t => setForm(p => ({ ...p, category: t }))} placeholderTextColor="#A8A29E" />
               <View style={ms.switchRow}>
                 <Text style={ms.switchLabel}>Vegetarian</Text>

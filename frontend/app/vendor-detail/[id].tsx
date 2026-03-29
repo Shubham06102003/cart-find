@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, Image, TouchableOpacity,
-  ActivityIndicator, TextInput, KeyboardAvoidingView, Platform,
+  ActivityIndicator, TextInput, KeyboardAvoidingView, Platform, Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import api from '../../src/utils/api';
+import * as Location from 'expo-location';
 
 const PLACEHOLDER_IMAGES = [
   'https://images.unsplash.com/photo-1519861155730-0b5fbf0dd889?w=600&h=300&fit=crop',
@@ -29,6 +30,8 @@ export default function VendorDetailScreen() {
   const [reviewText, setReviewText] = useState('');
   const [reviewRating, setReviewRating] = useState(5);
   const [submittingReview, setSubmittingReview] = useState(false);
+  const [userLat, setUserLat] = useState(0);
+  const [userLng, setUserLng] = useState(0);
 
   const loadVendor = useCallback(async () => {
     try {
@@ -44,7 +47,18 @@ export default function VendorDetailScreen() {
     } catch {}
   }, [id]);
 
-  useEffect(() => { loadVendor(); checkFav(); }, [loadVendor, checkFav]);
+  const getUserLoc = useCallback(async () => {
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status === 'granted') {
+        const loc = await Location.getCurrentPositionAsync({});
+        setUserLat(loc.coords.latitude);
+        setUserLng(loc.coords.longitude);
+      }
+    } catch {}
+  }, []);
+
+  useEffect(() => { loadVendor(); checkFav(); getUserLoc(); }, [loadVendor, checkFav, getUserLoc]);
 
   const toggleFav = async () => {
     try {
@@ -61,6 +75,16 @@ export default function VendorDetailScreen() {
       setReviewText('');
       loadVendor();
     } catch {} finally { setSubmittingReview(false); }
+  };
+
+  const openNavigation = () => {
+    if (!vendor) return;
+    const dest = `${vendor.latitude},${vendor.longitude}`;
+    const origin = userLat ? `${userLat},${userLng}` : '';
+    const url = origin
+      ? `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${dest}&travelmode=walking`
+      : `https://www.google.com/maps/dir/?api=1&destination=${dest}&travelmode=walking`;
+    Linking.openURL(url);
   };
 
   if (loading) {
@@ -88,7 +112,7 @@ export default function VendorDetailScreen() {
     <View style={styles.container}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
         <ScrollView showsVerticalScrollIndicator={false}>
-          {/* Hero Image */}
+          {/* Hero */}
           <View style={styles.heroWrap}>
             <Image source={{ uri: heroImage }} style={styles.heroImage} />
             <View style={styles.heroOverlay} />
@@ -96,15 +120,28 @@ export default function VendorDetailScreen() {
               <TouchableOpacity testID="back-btn" style={styles.navBtn} onPress={() => router.back()}>
                 <Ionicons name="arrow-back" size={22} color="#1C1917" />
               </TouchableOpacity>
-              <TouchableOpacity testID="favorite-detail-btn" style={styles.navBtn} onPress={toggleFav}>
-                <Ionicons name={isFav ? 'heart' : 'heart-outline'} size={22} color="#E76F51" />
-              </TouchableOpacity>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <TouchableOpacity testID="navigate-btn" style={styles.navBtn} onPress={openNavigation}>
+                  <Ionicons name="navigate" size={22} color="#2A9D8F" />
+                </TouchableOpacity>
+                <TouchableOpacity testID="favorite-detail-btn" style={styles.navBtn} onPress={toggleFav}>
+                  <Ionicons name={isFav ? 'heart' : 'heart-outline'} size={22} color="#E76F51" />
+                </TouchableOpacity>
+              </View>
             </SafeAreaView>
           </View>
 
-          {/* Vendor Info */}
+          {/* Info */}
           <View style={styles.infoSection}>
-            <Text style={styles.vendorName}>{vendor.name}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Text style={styles.vendorName}>{vendor.name}</Text>
+              {vendor.is_promoted && (
+                <View style={styles.promoBadge}>
+                  <Ionicons name="trophy" size={12} color="#92400E" />
+                  <Text style={styles.promoText}>Featured</Text>
+                </View>
+              )}
+            </View>
             <View style={styles.metaRow}>
               <View style={styles.ratingBadge}>
                 <Ionicons name="star" size={14} color="#92400E" />
@@ -118,9 +155,23 @@ export default function VendorDetailScreen() {
               </View>
             </View>
             <Text style={styles.description}>{vendor.description}</Text>
+            {vendor.address ? (
+              <View style={styles.vendorAddrRow}>
+                <Ionicons name="location-outline" size={16} color="#57534E" />
+                <Text style={styles.vendorAddrText}>{vendor.address}</Text>
+              </View>
+            ) : null}
           </View>
 
-          {/* Menu Section */}
+          {/* Navigate CTA */}
+          <View style={styles.section}>
+            <TouchableOpacity testID="directions-btn" style={styles.directionsBtn} onPress={openNavigation}>
+              <Ionicons name="navigate" size={20} color="#FFF" />
+              <Text style={styles.directionsBtnText}>Get Directions</Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Menu */}
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Menu ({menu.length})</Text>
             {menu.map((item: any, idx: number) => (
@@ -139,11 +190,9 @@ export default function VendorDetailScreen() {
             {menu.length === 0 && <Text style={styles.emptyText}>No menu items available</Text>}
           </View>
 
-          {/* Reviews Section */}
+          {/* Reviews */}
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Reviews ({reviews.length})</Text>
-
-            {/* Write Review */}
             <View style={styles.reviewForm}>
               <View style={styles.starRow}>
                 {[1, 2, 3, 4, 5].map(star => (
@@ -152,33 +201,19 @@ export default function VendorDetailScreen() {
                   </TouchableOpacity>
                 ))}
               </View>
-              <TextInput
-                testID="review-input"
-                style={styles.reviewInput}
-                placeholder="Write a review..."
-                placeholderTextColor="#A8A29E"
-                value={reviewText}
-                onChangeText={setReviewText}
-                multiline
-              />
+              <TextInput testID="review-input" style={styles.reviewInput} placeholder="Write a review..." placeholderTextColor="#A8A29E" value={reviewText} onChangeText={setReviewText} multiline />
               <TouchableOpacity testID="submit-review-btn" style={styles.reviewSubmitBtn} onPress={submitReview} disabled={submittingReview}>
                 <Text style={styles.reviewSubmitText}>{submittingReview ? 'Submitting...' : 'Submit Review'}</Text>
               </TouchableOpacity>
             </View>
-
-            {/* Existing Reviews */}
             {reviews.map((review: any, idx: number) => (
               <View key={review.review_id || idx} style={styles.reviewCard}>
                 <View style={styles.reviewHeader}>
-                  <View style={styles.reviewAvatar}>
-                    <Ionicons name="person" size={16} color="#A8A29E" />
-                  </View>
+                  <View style={styles.reviewAvatar}><Ionicons name="person" size={16} color="#A8A29E" /></View>
                   <View>
                     <Text style={styles.reviewerName}>{review.user_name || 'Anonymous'}</Text>
                     <View style={styles.miniStarRow}>
-                      {[1, 2, 3, 4, 5].map(s => (
-                        <Ionicons key={s} name={s <= review.rating ? 'star' : 'star-outline'} size={12} color="#F59E0B" />
-                      ))}
+                      {[1, 2, 3, 4, 5].map(s => <Ionicons key={s} name={s <= review.rating ? 'star' : 'star-outline'} size={12} color="#F59E0B" />)}
                     </View>
                   </View>
                 </View>
@@ -187,7 +222,6 @@ export default function VendorDetailScreen() {
             ))}
             {reviews.length === 0 && <Text style={styles.emptyText}>No reviews yet. Be the first!</Text>}
           </View>
-
           <View style={{ height: 32 }} />
         </ScrollView>
       </KeyboardAvoidingView>
@@ -207,6 +241,8 @@ const styles = StyleSheet.create({
   backBtn: { position: 'absolute', top: 50, left: 16, zIndex: 10, width: 40, height: 40, borderRadius: 20, backgroundColor: '#FFF', alignItems: 'center', justifyContent: 'center', shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 4, elevation: 3 },
   infoSection: { padding: 16, backgroundColor: '#FFF', borderTopLeftRadius: 24, borderTopRightRadius: 24, marginTop: -20 },
   vendorName: { fontSize: 24, fontWeight: '800', color: '#1C1917' },
+  promoBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#FEF3C7', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 },
+  promoText: { fontSize: 11, fontWeight: '700', color: '#92400E' },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
   ratingBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#FEF3C7', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 },
   ratingText: { fontSize: 13, fontWeight: '700', color: '#92400E' },
@@ -214,8 +250,12 @@ const styles = StyleSheet.create({
   activeBadge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 },
   activeText: { fontSize: 11, fontWeight: '700' },
   description: { fontSize: 15, color: '#57534E', marginTop: 12, lineHeight: 22 },
-  section: { padding: 16 },
+  vendorAddrRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10, backgroundColor: '#F5F5F4', padding: 10, borderRadius: 10 },
+  vendorAddrText: { fontSize: 13, color: '#57534E', flex: 1 },
+  section: { paddingHorizontal: 16, paddingTop: 8 },
   sectionTitle: { fontSize: 18, fontWeight: '700', color: '#1C1917', marginBottom: 12 },
+  directionsBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#2A9D8F', borderRadius: 14, paddingVertical: 14, marginBottom: 8 },
+  directionsBtnText: { color: '#FFF', fontSize: 16, fontWeight: '700' },
   menuItem: { flexDirection: 'row', backgroundColor: '#FFF', borderRadius: 12, padding: 10, marginBottom: 10, borderWidth: 1, borderColor: '#F5F5F4' },
   menuImage: { width: 64, height: 64, borderRadius: 10, marginRight: 12 },
   menuInfo: { flex: 1, justifyContent: 'center' },
