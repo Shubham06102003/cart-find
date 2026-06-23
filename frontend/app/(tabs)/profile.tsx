@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
-  View, Text, StyleSheet, TouchableOpacity, Alert,
-  TextInput, Modal, ScrollView, KeyboardAvoidingView, Platform,
+  View, Text, StyleSheet, TouchableOpacity, Alert, Platform,
+  TextInput, Modal, ScrollView, KeyboardAvoidingView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -18,8 +18,17 @@ export default function ProfileScreen() {
   const [creating, setCreating] = useState(false);
 
   const handleLogout = async () => {
+    // On web, clear localStorage before calling logout to ensure token is gone
+    if (Platform.OS === 'web') {
+      try { localStorage.clear(); } catch {}
+    }
     await logout();
-    router.replace('/');
+    // Navigate to auth screen - use window.location on web for reliable navigation
+    if (Platform.OS === 'web') {
+      window.location.href = '/auth';
+    } else {
+      router.replace('/auth' as any);
+    }
   };
 
   const createVendorProfile = async () => {
@@ -56,7 +65,11 @@ export default function ProfileScreen() {
       </View>
 
       {user?.role === 'vendor' && (
-        <TouchableOpacity testID="vendor-mode-toggle" style={styles.menuItem} onPress={toggleVendorMode}>
+        <TouchableOpacity testID="vendor-mode-toggle" style={styles.menuItem} onPress={() => {
+          toggleVendorMode();
+          // Navigate to Home tab after mode switch so user sees the new view
+          setTimeout(() => router.replace('/(tabs)' as any), 100);
+        }}>
           <View style={styles.menuItemLeft}>
             <View style={[styles.menuIcon, { backgroundColor: '#E0F2F1' }]}>
               <Ionicons name="swap-horizontal" size={20} color="#2A9D8F" />
