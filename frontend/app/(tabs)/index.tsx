@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
   ActivityIndicator, RefreshControl, Platform, Modal,
-  TextInput, ScrollView, Linking,
+  TextInput, ScrollView, Linking, Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -28,7 +28,10 @@ function AIFeedbackModal({ visible, onClose, vendorId }: { visible: boolean; onC
     try {
       const res = await api.post(`/api/vendors/${vendorId}/ai-feedback`);
       setFeedback(res.data.feedback);
-    } catch { setFeedback('Failed to generate feedback. Please try again.'); }
+    } catch (err: any) {
+      const detail = err?.response?.data?.detail || 'Failed to generate feedback. Please try again.';
+      setFeedback(typeof detail === 'string' ? detail : 'Something went wrong. Please try again.');
+    }
     finally { setLoading(false); }
   };
 
@@ -170,9 +173,7 @@ function VendorDashboard() {
     setPromoting(true);
     try {
       const origin = Platform.OS === 'web' ? window.location.origin : '';
-      const res = await api.post('/api/payments/promote', JSON.stringify({ origin_url: origin }), {
-        headers: { 'Content-Type': 'application/json' },
-      });
+      const res = await api.post('/api/payments/promote', { origin_url: origin });
       if (res.data.checkout_url) {
         if (Platform.OS === 'web') {
           window.location.href = res.data.checkout_url;
@@ -180,7 +181,10 @@ function VendorDashboard() {
           Linking.openURL(res.data.checkout_url);
         }
       }
-    } catch {} finally { setPromoting(false); }
+    } catch (err: any) {
+      const msg = err?.response?.data?.detail || 'Payment service unavailable';
+      Alert.alert('Error', typeof msg === 'string' ? msg : 'Something went wrong');
+    } finally { setPromoting(false); }
   };
 
   if (loading) return <View style={ds.center}><ActivityIndicator size="large" color="#E76F51" /></View>;

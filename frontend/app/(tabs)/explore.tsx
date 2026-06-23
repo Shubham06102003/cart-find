@@ -2,7 +2,8 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, StyleSheet, TextInput, FlatList,
   TouchableOpacity, ActivityIndicator, Modal,
-  ScrollView, KeyboardAvoidingView, Platform, Switch, Alert, Image,
+  ScrollView, KeyboardAvoidingView, Platform, Switch, Image,
+  RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -20,6 +21,7 @@ function VendorMenuManager() {
   const [showModal, setShowModal] = useState(false);
   const [editItem, setEditItem] = useState<any>(null);
   const [form, setForm] = useState({ name: '', price: '', category: 'snack', is_veg: true, description: '', image: '' });
+  const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -99,8 +101,16 @@ function VendorMenuManager() {
       <FlatList
         data={menuItems}
         keyExtractor={(item) => item.item_id}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load().finally(() => setRefreshing(false)); }} tintColor="#E76F51" />}
         renderItem={({ item }) => (
           <View style={ms.menuCard} testID={`menu-item-${item.item_id}`}>
+            {item.image ? (
+              <Image source={{ uri: item.image }} style={ms.menuThumb} />
+            ) : (
+              <View style={ms.menuThumbPlaceholder}>
+                <Ionicons name="fast-food-outline" size={22} color="#A8A29E" />
+              </View>
+            )}
             <View style={ms.menuInfo}>
               <View style={ms.menuNameRow}>
                 <View style={[ms.vegBadge, { backgroundColor: item.is_veg ? '#D1FAE5' : '#FEE2E2', borderColor: item.is_veg ? '#10B981' : '#EF4444' }]}>
@@ -126,7 +136,7 @@ function VendorMenuManager() {
         ListEmptyComponent={
           <View style={ms.center}>
             <Text style={ms.emptyTitle}>No menu items yet</Text>
-            <Text style={ms.emptyText}>Tap "Add Item" to get started</Text>
+            <Text style={ms.emptyText}>{'Tap "Add Item" to get started'}</Text>
           </View>
         }
         contentContainerStyle={{ paddingBottom: 16 }}
@@ -179,6 +189,8 @@ const ms = StyleSheet.create({
   addBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#E76F51', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10 },
   addBtnText: { color: '#FFF', fontSize: 14, fontWeight: '700' },
   menuCard: { flexDirection: 'row', backgroundColor: '#FFF', borderRadius: 12, padding: 14, marginBottom: 10, borderWidth: 1, borderColor: '#F5F5F4', alignItems: 'center' },
+  menuThumb: { width: 52, height: 52, borderRadius: 10, marginRight: 12 },
+  menuThumbPlaceholder: { width: 52, height: 52, borderRadius: 10, marginRight: 12, backgroundColor: '#F5F5F4', alignItems: 'center', justifyContent: 'center' },
   menuInfo: { flex: 1 },
   menuNameRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   vegBadge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, borderWidth: 1 },
@@ -198,6 +210,10 @@ const ms = StyleSheet.create({
   switchLabel: { fontSize: 16, fontWeight: '600', color: '#1C1917' },
   saveBtn: { backgroundColor: '#E76F51', borderRadius: 16, paddingVertical: 16, alignItems: 'center' },
   saveBtnText: { color: '#FFF', fontSize: 17, fontWeight: '700' },
+  imgPickBtn: { marginBottom: 12, borderRadius: 12, overflow: 'hidden' },
+  imgPreview: { width: '100%', height: 120, borderRadius: 12 },
+  imgPlaceholder: { width: '100%', height: 100, backgroundColor: '#F5F5F4', borderRadius: 12, borderWidth: 1.5, borderColor: '#E7E5E4', borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center' },
+  imgPlaceholderText: { fontSize: 13, color: '#A8A29E', marginTop: 4 },
 });
 
 // ========== CUSTOMER EXPLORE/SEARCH ==========
@@ -210,12 +226,13 @@ export default function ExploreScreen() {
   const [loading, setLoading] = useState(false);
   const [allVendors, setAllVendors] = useState<any[]>([]);
   const [initLoading, setInitLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
   const loadAll = useCallback(async () => {
     try {
       const res = await api.get('/api/vendors/all');
       setAllVendors(res.data);
-    } catch {} finally { setInitLoading(false); }
+    } catch {} finally { setInitLoading(false); setRefreshing(false); }
   }, []);
 
   useEffect(() => { loadAll(); }, [loadAll]);
@@ -263,6 +280,7 @@ export default function ExploreScreen() {
           data={displayVendors}
           keyExtractor={(item) => item.vendor_id}
           renderItem={({ item, index }) => <VendorCard vendor={item} index={index} />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); loadAll(); }} tintColor="#E76F51" />}
           ListHeaderComponent={
             query.trim() && menuResults.length > 0 ? (
               <View style={es.menuSection}>

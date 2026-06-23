@@ -650,10 +650,24 @@ async def create_promotion_checkout(request: Request):
     if not vendor:
         raise HTTPException(404, "Vendor not found")
 
-    body = await request.json()
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
     origin_url = body.get("origin_url", "")
     if not origin_url:
-        raise HTTPException(400, "origin_url required")
+        # Derive from request headers as fallback
+        origin_header = request.headers.get("origin", "")
+        referer = request.headers.get("referer", "")
+        if origin_header:
+            origin_url = origin_header
+        elif referer:
+            from urllib.parse import urlparse
+            parsed = urlparse(referer)
+            origin_url = f"{parsed.scheme}://{parsed.netloc}"
+        else:
+            host_url = str(request.base_url).rstrip("/")
+            origin_url = host_url
 
     host_url = str(request.base_url).rstrip("/")
     webhook_url = f"{host_url}/api/webhook/stripe"
@@ -778,13 +792,20 @@ Provide:
 
 Keep it practical for an Indian street food vendor."""
 
-    chat = LlmChat(
-        api_key=EMERGENT_LLM_KEY,
-        session_id=f"feedback_{vendor_id}_{uuid.uuid4().hex[:8]}",
-        system_message="You are an expert Indian street food business consultant. Give concise, actionable advice."
-    ).with_model("gemini", "gemini-3-flash-preview")
+    try:
+        chat = LlmChat(
+            api_key=EMERGENT_LLM_KEY,
+            session_id=f"feedback_{vendor_id}_{uuid.uuid4().hex[:8]}",
+            system_message="You are an expert Indian street food business consultant. Give concise, actionable advice."
+        ).with_model("gemini", "gemini-3-flash-preview")
 
-    response = await chat.send_message(UserMessage(text=prompt))
+        response = await chat.send_message(UserMessage(text=prompt))
+    except Exception as e:
+        error_msg = str(e)
+        logger.error(f"AI feedback generation failed: {error_msg}")
+        if "budget" in error_msg.lower() or "exceeded" in error_msg.lower():
+            raise HTTPException(503, "AI service budget exceeded. Please try again later or add balance to your Universal Key.")
+        raise HTTPException(503, f"AI service temporarily unavailable: {error_msg}")
 
     await db.ai_feedbacks.insert_one({
         "feedback_id": f"fb_{uuid.uuid4().hex[:12]}",
