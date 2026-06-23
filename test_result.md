@@ -79,7 +79,7 @@ backend:
   - task: "Auth - Register"
     implemented: true
     working: true
-    file: "server.py"
+    file: "auth.py"
     stuck_count: 0
     priority: "high"
     needs_retesting: false
@@ -90,11 +90,14 @@ backend:
         - working: true
         - agent: "testing"
         - comment: "✅ TESTED: Successfully creates new user with unique email, returns JWT token and user object. Vendor profile auto-created when role=vendor."
+        - working: true
+        - agent: "testing"
+        - comment: "✅ RETESTED AFTER REFACTORING: Auth module extracted to auth.py. Registration working correctly with test user testuser_20260623075444@test.com. Returns JWT token and user object."
 
   - task: "Auth - Login"
     implemented: true
     working: true
-    file: "server.py"
+    file: "auth.py"
     stuck_count: 0
     priority: "high"
     needs_retesting: false
@@ -105,11 +108,14 @@ backend:
         - working: true
         - agent: "testing"
         - comment: "✅ TESTED: Both customer and vendor login working correctly. Returns JWT token and user data. Test credentials verified: customer@demo.com and sharma.momos@demo.com."
+        - working: true
+        - agent: "testing"
+        - comment: "✅ RETESTED AFTER REFACTORING: Auth module in auth.py. Both customer (Demo Customer) and vendor (Sharma Ji Momos) login working. JWT tokens generated correctly."
 
   - task: "Vendors - Nearby"
     implemented: true
     working: true
-    file: "server.py"
+    file: "routes/vendors.py"
     stuck_count: 0
     priority: "high"
     needs_retesting: false
@@ -120,12 +126,15 @@ backend:
         - working: true
         - agent: "testing"
         - comment: "✅ TESTED: Returns 4 active vendors within 50km radius of Delhi coordinates (28.6139, 77.2090). Distance calculation working, only active vendors returned."
+        - working: true
+        - agent: "testing"
+        - comment: "✅ RETESTED AFTER REFACTORING: Nearby vendors in routes/vendors.py. Returns 4 active vendors with distance calculation. Geospatial query working correctly."
 
   - task: "Vendors - CRUD"
     implemented: true
-    working: false
-    file: "server.py"
-    stuck_count: 1
+    working: true
+    file: "routes/vendors.py"
+    stuck_count: 0
     priority: "high"
     needs_retesting: false
     status_history:
@@ -134,12 +143,15 @@ backend:
         - comment: "GET/POST/PUT vendors, toggle active, update location, update address"
         - working: false
         - agent: "testing"
-        - comment: "❌ CRITICAL BUG: PUT /api/vendors/update-address endpoint is UNREACHABLE due to route ordering issue. FastAPI matches PUT /api/vendors/{vendor_id} (line 431) before PUT /api/vendors/update-address (line 831), treating 'update-address' as vendor_id parameter. Returns 404 'Vendor not found or not authorized'. FIX: Move update-address route definition BEFORE the parameterized {vendor_id} route. Other vendor operations working: ✅ my-profile, ✅ toggle-active, ✅ update-location, ✅ GET vendor detail, ✅ GET all vendors."
+        - comment: "❌ CRITICAL BUG: PUT /api/vendors/update-address endpoint is UNREACHABLE due to route ordering issue. FastAPI matches PUT /api/vendors/{vendor_id} (line 431) before PUT /api/vendors/update-address (line 831), treating 'update-address' as vendor_id parameter. Returns 404 'Vendor not found or not authorized'. FIX: Move update-address route definition BEFORE the {vendor_id} route. Other vendor operations working: ✅ my-profile, ✅ toggle-active, ✅ update-location, ✅ GET vendor detail, ✅ GET all vendors."
+        - working: true
+        - agent: "testing"
+        - comment: "✅ RETESTED AFTER REFACTORING: Route ordering bug FIXED! In refactored routes/vendors.py, update-address route (line 63) now correctly appears BEFORE parameterized {vendor_id} route (line 73). All vendor operations working: ✅ my-profile, ✅ toggle-active (status toggled successfully), ✅ update-location (coordinates and address updated), ✅ update-address (address updated successfully), ✅ GET vendor detail (includes menu and reviews), ✅ GET all vendors (4 vendors), ✅ GET nearby vendors (4 active vendors)."
 
   - task: "Menu Items - CRUD"
     implemented: true
     working: true
-    file: "server.py"
+    file: "routes/menu.py"
     stuck_count: 0
     priority: "high"
     needs_retesting: false
@@ -150,11 +162,14 @@ backend:
         - working: true
         - agent: "testing"
         - comment: "✅ TESTED: Full CRUD working. GET menu returns 7 items for test vendor. POST creates new item with all fields (name, price, category, is_veg, description, image). PUT updates item successfully. DELETE removes item. Authorization checks working correctly."
+        - working: true
+        - agent: "testing"
+        - comment: "✅ RETESTED AFTER REFACTORING: Menu routes extracted to routes/menu.py. Full CRUD working: GET menu (7 items), POST (Test Momos created), PUT (item updated), DELETE (item removed). Authorization working."
 
   - task: "Reviews"
     implemented: true
     working: true
-    file: "server.py"
+    file: "routes/social.py"
     stuck_count: 0
     priority: "medium"
     needs_retesting: false
@@ -165,11 +180,14 @@ backend:
         - working: true
         - agent: "testing"
         - comment: "✅ TESTED: GET reviews returns existing reviews sorted by date. POST review successfully submits rating and comment. Vendor rating auto-calculation working correctly."
+        - working: true
+        - agent: "testing"
+        - comment: "✅ RETESTED AFTER REFACTORING: Review routes in routes/social.py. GET reviews (2 reviews), POST review (rating 5, comment submitted). Auto-rating calculation working."
 
   - task: "Favorites"
     implemented: true
     working: true
-    file: "server.py"
+    file: "routes/social.py"
     stuck_count: 0
     priority: "medium"
     needs_retesting: false
@@ -180,11 +198,14 @@ backend:
         - working: true
         - agent: "testing"
         - comment: "✅ TESTED: All three endpoints working. POST toggles favorite status correctly. GET returns list of favorited vendors. CHECK returns boolean favorited status. Authorization working."
+        - working: true
+        - agent: "testing"
+        - comment: "✅ RETESTED AFTER REFACTORING: Favorites in routes/social.py. POST toggle (favorited: true), GET favorites (2 vendors), CHECK favorite (is favorited: true). All working."
 
   - task: "Search"
     implemented: true
     working: true
-    file: "server.py"
+    file: "routes/social.py"
     stuck_count: 0
     priority: "medium"
     needs_retesting: false
@@ -195,11 +216,14 @@ backend:
         - working: true
         - agent: "testing"
         - comment: "✅ TESTED: Search query 'momos' returns 0 vendors and 4 menu items. Text search working on both collections. Menu items include vendor_name in response."
+        - working: true
+        - agent: "testing"
+        - comment: "✅ RETESTED AFTER REFACTORING: Search in routes/social.py. Query 'momos' returns 1 vendor and 4 menu items. Text search working correctly."
 
   - task: "AI Feedback (Gemini)"
     implemented: true
     working: true
-    file: "server.py"
+    file: "routes/ai_feedback.py"
     stuck_count: 0
     priority: "medium"
     needs_retesting: false
@@ -210,11 +234,14 @@ backend:
         - working: true
         - agent: "testing"
         - comment: "✅ TESTED: AI feedback generation working. Returns 2534 character detailed business analysis. Error handling verified - when budget exceeded, returns 503 with friendly message 'AI service budget exceeded. Please try again later or add balance to your Universal Key.' Feedback saved to ai_feedbacks collection."
+        - working: true
+        - agent: "testing"
+        - comment: "✅ RETESTED AFTER REFACTORING: AI feedback in routes/ai_feedback.py. Generated 2338 chars feedback successfully. Gemini Flash integration working. Error handling for budget exceeded verified."
 
   - task: "Stripe Promotion"
     implemented: true
     working: true
-    file: "server.py"
+    file: "routes/payments.py"
     stuck_count: 0
     priority: "medium"
     needs_retesting: false
@@ -225,6 +252,9 @@ backend:
         - working: true
         - agent: "testing"
         - comment: "✅ TESTED: Stripe checkout session creation working. Returns checkout_url and session_id. Transaction record created in payment_transactions collection with pending status. Origin URL fallback logic working correctly."
+        - working: true
+        - agent: "testing"
+        - comment: "✅ RETESTED AFTER REFACTORING: Stripe promotion in routes/payments.py. Checkout session created successfully with checkout_url and session_id. Transaction recorded. Origin URL fallback working."
 
 frontend:
   - task: "Auth Screen (Login/Register/Google)"
@@ -325,21 +355,16 @@ frontend:
 
 metadata:
   created_by: "main_agent"
-  version: "2.0"
-  test_sequence: 2
+  version: "3.0"
+  test_sequence: 3
   run_ui: true
 
 test_plan:
   current_focus:
-    - "Auth flows (login with test credentials)"
-    - "Customer home screen (map, vendor list, address, favorites, pull-to-refresh, fullscreen map)"
-    - "Vendor dashboard (toggle active, AI feedback, promote, address edit)"
-    - "Menu management (add/edit/delete items, image upload on native)"
-    - "Search functionality"
-    - "Vendor detail page (reviews, directions)"
-    - "Profile switching between customer and vendor mode"
+    - "Backend refactoring verification complete"
+    - "Frontend testing pending (if required)"
   stuck_tasks: []
-  test_all: true
+  test_all: false
   test_priority: "high_first"
 
 agent_communication:
@@ -347,3 +372,7 @@ agent_communication:
     - message: "Complete E2E testing needed on all features. Test credentials are in /app/memory/test_credentials.md (customer@demo.com / demo123, sharma.momos@demo.com / demo123). Backend runs on port 8001, frontend on port 3000. The AI feedback endpoint may fail with budget exceeded error - verify error handling works gracefully. Stripe promote uses test key sk_test_emergent. Image upload via expo-image-picker won't work on web preview but the UI should render correctly. Test both customer and vendor flows."
     - agent: "testing"
     - message: "✅ BACKEND TESTING COMPLETE: 24/25 tests passed. ❌ CRITICAL BUG FOUND: PUT /api/vendors/update-address endpoint unreachable due to FastAPI route ordering issue. The parameterized route PUT /api/vendors/{vendor_id} (line 431) matches before PUT /api/vendors/update-address (line 831), causing 404 errors. FIX REQUIRED: Move the update-address route definition to appear BEFORE the {vendor_id} parameterized route in server.py. All other backend APIs working correctly including auth, vendors, menu CRUD, reviews, favorites, search, AI feedback (with proper error handling), and Stripe promotion."
+    - agent: "main"
+    - message: "MAJOR REFACTORING COMPLETED: Backend split from single server.py (854 lines) into modular structure: server.py (slim entry), database.py (DB + seed), auth.py (auth routes + utils), models.py (Pydantic), websocket_manager.py, routes/vendors.py, routes/menu.py, routes/social.py, routes/payments.py, routes/ai_feedback.py. Frontend split: index.tsx, explore.tsx, components/VendorDashboard.tsx, components/AIFeedbackModal.tsx, components/VendorMenuManager.tsx, utils/mapHelper.ts. Route ordering bug FIXED in refactored code. Comprehensive testing requested to verify no regression."
+    - agent: "testing"
+    - message: "🎉 BACKEND REFACTORING VERIFICATION COMPLETE: ALL 25/25 TESTS PASSED! ✅ Route ordering bug FIXED - update-address now correctly positioned before {vendor_id} route in routes/vendors.py. ✅ All modular files working correctly: auth.py (register, login, auth/me), routes/vendors.py (nearby, all, detail, profile, toggle, location, address), routes/menu.py (CRUD), routes/social.py (reviews, favorites, search), routes/payments.py (Stripe promote), routes/ai_feedback.py (Gemini feedback). ✅ No regression detected. All integrations working: MongoDB geospatial queries, JWT auth, Gemini AI (2338 chars feedback), Stripe checkout, WebSocket manager. Backend refactoring successful!"
