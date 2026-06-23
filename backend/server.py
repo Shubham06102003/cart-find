@@ -428,6 +428,19 @@ async def create_vendor(req: VendorCreateRequest, request: Request):
     vendor_doc.pop("_id", None)
     return vendor_doc
 
+# ============ VENDOR ADDRESS UPDATE ============
+class AddressUpdateRequest(BaseModel):
+    address: str
+
+@api_router.put("/vendors/update-address")
+async def update_vendor_address(req: AddressUpdateRequest, request: Request):
+    user = await get_current_user(request)
+    vendor = await db.vendors.find_one({"user_id": user["user_id"]})
+    if not vendor:
+        raise HTTPException(404, "Vendor profile not found")
+    await db.vendors.update_one({"user_id": user["user_id"]}, {"$set": {"address": req.address}})
+    return {"message": "Address updated", "address": req.address}
+
 @api_router.put("/vendors/{vendor_id}")
 async def update_vendor(vendor_id: str, req: VendorUpdateRequest, request: Request):
     user = await get_current_user(request)
@@ -823,19 +836,6 @@ async def get_ai_feedback_history(vendor_id: str, request: Request):
         raise HTTPException(404, "Vendor not found")
     feedbacks = await db.ai_feedbacks.find({"vendor_id": vendor_id}, {"_id": 0}).sort("created_at", -1).to_list(10)
     return feedbacks
-
-# ============ VENDOR ADDRESS UPDATE ============
-class AddressUpdateRequest(BaseModel):
-    address: str
-
-@api_router.put("/vendors/update-address")
-async def update_vendor_address(req: AddressUpdateRequest, request: Request):
-    user = await get_current_user(request)
-    vendor = await db.vendors.find_one({"user_id": user["user_id"]})
-    if not vendor:
-        raise HTTPException(404, "Vendor profile not found")
-    await db.vendors.update_one({"user_id": user["user_id"]}, {"$set": {"address": req.address}})
-    return {"message": "Address updated", "address": req.address}
 
 # ============ HEALTH CHECK ============
 @api_router.get("/health")
